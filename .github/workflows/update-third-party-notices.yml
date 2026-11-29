@@ -18,11 +18,14 @@ on:
     - cron: 0 6 * * 1 # At 06:00 on Monday.
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   notices:
+    # The PR targets main, so only regenerate from main's pixi.lock (a manual
+    # run from another branch would use a stale lock file).
+    if: github.ref == 'refs/heads/main'
     # The `docker` environment only resolves for linux platforms.
     runs-on: ubuntu-latest
     steps:

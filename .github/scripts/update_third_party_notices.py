@@ -20,6 +20,7 @@ from pathlib import Path
 NOTICES = Path("THIRD_PARTY_NOTICES.md")
 PLATFORMS = {"linux-64": "amd64", "linux-aarch64": "arm64"}
 NON_PERMISSIVE = re.compile(r"GPL|MPL|Mozilla|General Public|EUPL|CDDL|\bEPL\b")
+NO_CHANGES = "- none; see the diff for removed Python packages or license texts"
 PIP_LICENSES = [
     "pixi",
     "exec",
@@ -77,7 +78,9 @@ def conda_block() -> tuple[str, dict[str, str]]:
     licenses = {}
     for name in sorted(found):
         per_platform = found[name]
-        license_ = " / ".join(sorted(set(per_platform.values()))) or "UNKNOWN"
+        license_ = " / ".join(
+            sorted({lic or "UNKNOWN" for lic in per_platform.values()}),
+        )
         if len(per_platform) == len(PLATFORMS):
             where = "both"
         else:
@@ -129,7 +132,7 @@ def summary(
         "",
         "New or changed license entries (Python removals show only in the diff):",
         "",
-        *(lines or ["- none; only license texts or metadata changed"]),
+        *(lines or [NO_CHANGES]),
     ]
     if any("⚠️" in line for line in lines):
         body += [
