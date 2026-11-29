@@ -85,6 +85,10 @@ select = [
 ]
 ignore = ["S603", "S607", "E501", "FBT002", "BLE001", "FBT001"]
 
+[tool.ruff.lint.per-file-ignores]
+# Standalone CI scripts: not a package, and they report to the console.
+".github/scripts/*.py" = ["INP001", "T201"]
+
 [tool.ruff.lint.pycodestyle]
 max-doc-length = 88  # W505: comments and docstrings
 
