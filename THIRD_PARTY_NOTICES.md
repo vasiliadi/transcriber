@@ -26,7 +26,7 @@ Notable non-permissive Python components:
 - **certifi** — MPL-2.0
 
 Full license texts follow, generated with `pip-licenses` against the resolved
-environment. Regenerate when a dependency is added or removed, or its license changes, with:
+environment:
 
 ```bash
 pixi exec --spec pip-licenses -- pip-licenses \
@@ -36,9 +36,18 @@ pixi exec --spec pip-licenses -- pip-licenses \
   --format=plain-vertical --with-authors --with-urls
 ```
 
-(prepend this header block; the command emits the package list below it)
+The text between the `BEGIN`/`END` markers in this file is generated: don't
+edit it by hand. The `Update third-party notices` workflow regenerates it and
+opens a pull request whenever a change to `pixi.lock` on `main` changes it. To
+regenerate it locally, with the `default` environment installed, run:
+
+```bash
+pixi run python .github/scripts/update_third_party_notices.py
+```
 
 ---
+
+<!-- BEGIN python -->
 
 Jinja2
 BSD License
@@ -8065,7 +8074,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <https://unlicense.org/>
 
-
+<!-- END python -->
 
 ## Conda / system packages (Docker image)
 
@@ -8078,6 +8087,8 @@ These conda/system packages in the `docker` environment carry a GPL-family or MP
 - The remainder are `LGPL-2.0/2.1`-family system libraries pulled in transitively by `ffmpeg`/GTK-stack dependencies (audio/codec/rendering libs such as `alsa-lib`, `cairo`, `fribidi`, `gdk-pixbuf`, `lame`, `libsndfile`, `mpg123`, `pango`), plus `dbus`, `freetype`, `gmp` and `libev`, which are dual-licensed with a GPL option. LGPL's copyleft applies to the library itself, not this application, as long as the library isn't statically linked into project code (it isn't — these are dynamically linked conda packages).
 
 Full inventory of the conda/system packages in the `docker` environment. The image is published for `linux/amd64` and `linux/arm64`, so the table merges both platforms (`linux-64` and `linux-aarch64` in pixi) and marks packages that ship on only one of them:
+
+<!-- BEGIN conda -->
 
 | Name | License | Platforms |
 | --- | --- | --- |
@@ -8242,12 +8253,9 @@ Full inventory of the conda/system packages in the `docker` environment. The ima
 | xorg-libxtst | MIT | both |
 | zstd | BSD-3-Clause | both |
 
-Regenerate this table when a package is added or removed, or its license changes, with:
+<!-- END conda -->
 
-```bash
-pixi list -e docker --platform linux-64 --fields name,license
-pixi list -e docker --platform linux-aarch64 --fields name,license
-```
-
-(merge the two lists; mark packages present in only one as `amd64 only` / `arm64 only`)
-
+The table is generated from `pixi list -e docker --json`, run with
+`--platform linux-64` and with `--platform linux-aarch64` (it reads `pixi.lock`
+and needs no install); packages present on only one platform are marked
+`amd64 only` / `arm64 only`.

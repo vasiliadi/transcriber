@@ -1,0 +1,50 @@
+name: Update third-party notices
+
+permissions:
+  contents: write
+  pull-requests: write
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "pixi.lock"
+      - ".github/scripts/update_third_party_notices.py"
+      - ".github/workflows/update-third-party-notices.yml"
+  # Fallback: the monthly lock-file PR is auto-merged with GITHUB_TOKEN, and
+  # pushes made with GITHUB_TOKEN don't trigger `push` workflows.
+  schedule:
+    - cron: 0 6 * * 1 # At 06:00 on Monday.
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notices:
+    # The PR targets main, so only regenerate from main's pixi.lock (a manual
+    # run from another branch would use a stale lock file).
+    if: github.ref == 'refs/heads/main'
+    # The `docker` environment only resolves for linux platforms.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          environments: default
+      - name: Regenerate THIRD_PARTY_NOTICES.md
+        run: pixi run python .github/scripts/update_third_party_notices.py --summary "$RUNNER_TEMP/notices.md"
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: Regenerate THIRD_PARTY_NOTICES.md
+          title: Regenerate THIRD_PARTY_NOTICES.md
+          body-path: ${{ runner.temp }}/notices.md
+          branch: update-third-party-notices
+          base: main
+          labels: documentation
+          delete-branch: true
+          add-paths: THIRD_PARTY_NOTICES.md
