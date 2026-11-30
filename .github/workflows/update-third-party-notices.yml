@@ -20,7 +20,9 @@ on:
     branches: ["main"]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Runs skipped after a failed lock update get their own group, so that they
+  # don't cancel a real run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
