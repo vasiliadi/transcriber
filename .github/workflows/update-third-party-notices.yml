@@ -12,10 +12,12 @@ on:
       - "pixi.lock"
       - ".github/scripts/update_third_party_notices.py"
       - ".github/workflows/update-third-party-notices.yml"
-  # Fallback: the monthly lock-file PR is auto-merged with GITHUB_TOKEN, and
-  # pushes made with GITHUB_TOKEN don't trigger `push` workflows.
-  schedule:
-    - cron: 0 6 * * 1 # At 06:00 on Monday.
+  # The lock-file PR is auto-merged with GITHUB_TOKEN, and pushes made with
+  # GITHUB_TOKEN don't trigger `push` workflows, so run after that workflow.
+  workflow_run:
+    workflows: ["Update lock files"]
+    types: [completed]
+    branches: ["main"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,11 +27,16 @@ jobs:
   notices:
     # The PR targets main, so only regenerate from main's pixi.lock (a manual
     # run from another branch would use a stale lock file).
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success')
     # The `docker` environment only resolves for linux platforms.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
       - name: Set up pixi
         uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
