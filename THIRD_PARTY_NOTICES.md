@@ -1809,9 +1809,9 @@ License: BSD-3-Clause-Open-MPI
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-Name: GCC runtime library
-Files: numpy.libs/libgfortran*.so
-Description: dynamically linked to files compiled with gcc
+Name: GCC runtime library libgfortran
+Files: numpy.libs/libscipy_openblas*.so
+Description: statically linked to files compiled with gcc
 Availability: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran
 License: GPL-3.0-or-later WITH GCC-exception-3.1
   Copyright (C) 2002-2017 Free Software Foundation, Inc.
@@ -2592,28 +2592,6 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
-
-Name: libquadmath
-Files: numpy.libs/libquadmath*.so
-Description: dynamically linked to files compiled with gcc
-Availability: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath
-License: LGPL-2.1-or-later
-
-    GCC Quad-Precision Math Library
-    Copyright (C) 2010-2019 Free Software Foundation, Inc.
-    Written by Francois-Xavier Coudert  <fxcoudert@gcc.gnu.org>
-
-    This file is part of the libquadmath library.
-    Libquadmath is free software; you can redistribute it and/or
-    modify it under the terms of the GNU Library General Public
-    License as published by the Free Software Foundation; either
-    version 2.1 of the License, or (at your option) any later version.
-
-    Libquadmath is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-    Lesser General Public License for more details.
-    https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 
 
 packaging
@@ -8120,7 +8098,7 @@ Full inventory of the conda/system packages in the `docker` environment. The ima
 | bzip2 | bzip2-1.0.6 | both |
 | c-ares | MIT | both |
 | ca-certificates | ISC | both |
-| cairo | LGPL-2.1-only or MPL-1.1 | both |
+| cairo | LGPL-2.1-only OR MPL-1.1 | both |
 | curl | curl | both |
 | dbus | AFL-2.1 OR GPL-2.0-or-later | both |
 | ffmpeg | GPL-2.0-or-later | both |
@@ -8253,6 +8231,7 @@ Full inventory of the conda/system packages in the `docker` environment. The ima
 | spirv-tools | Apache-2.0 | both |
 | svt-av1 | BSD-2-Clause | both |
 | tbb | Apache-2.0 | both |
+| tcm | Apache-2.0 WITH LLVM-exception | both |
 | tk | TCL | both |
 | tzdata | LicenseRef-Public-Domain | both |
 | wayland | MIT | both |
