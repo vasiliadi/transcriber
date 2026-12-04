@@ -49,7 +49,7 @@ mkdir -p .streamlit
 Then create `.streamlit/secrets.toml` with the following content, filling in real values:
 
 ```toml
-GEMINI_API_KEY = "..."
+OPENROUTER_API_KEY = "..."
 REPLICATE_API_TOKEN = "..."
 HF_ACCESS_TOKEN = "..."
 # PROXY = "..."  # optional, YouTube downloads only — remove the leading # and set a value only if needed
@@ -57,7 +57,7 @@ HF_ACCESS_TOKEN = "..."
 
 **Prompt the user for each value.** Do not generate, guess, or skip any key. If the user does not have a key yet, direct them to the relevant page:
 
-- `GEMINI_API_KEY` — https://ai.google.dev/
+- `OPENROUTER_API_KEY` — https://openrouter.ai/settings/keys
 - `REPLICATE_API_TOKEN` — https://replicate.com/account/api-tokens
 - `HF_ACCESS_TOKEN` — https://huggingface.co/settings/tokens
   - After obtaining the token, the user must also accept the model conditions at:

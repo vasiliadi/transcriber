@@ -1,7 +1,7 @@
 [project]
 name = "transcriber"
 version = "1.2.0"
-description = "Transcriber & translator for audio files. Like Otter.ai but free and build with Gemini AI"
+description = "Transcriber & translator for audio files. Like Otter.ai, but open-source and almost free"
 readme = "README.md"
 license = "Unlicense"
 license-files = ["LICENSE"]
@@ -9,7 +9,6 @@ requires-python = ">=3.14"
 dependencies = [
     "beautifulsoup4>=4.14.3,<5",
     "curl-cffi>=0.15.0,<1",
-    "google-genai>=3.2,<4",
     "pydantic>=2,<3",
     "streamlit>=1.56.0,<2",
     "yt-dlp[default,deno]>=2026.3.17,<2027",

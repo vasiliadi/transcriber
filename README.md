@@ -21,20 +21,23 @@ You get:
 ## The Transcriber app
 
 **Transcription**:
-[Replicate AI models cloud-hosting](https://replicate.com/pricing) with current prices and models used, 1200 minutes will cost approximately **\$1.60 - \$5.50** \
+[Replicate AI models cloud-hosting](https://replicate.com/pricing) and [OpenRouter](https://openrouter.ai/microsoft/mai-transcribe-2.5) with current prices and models used, 1200 minutes will cost approximately **\$1.60 - \$2.70** \
 At least three times cheaper with the same or even better quality of transcription, in my opinion. \
 And you pay as you go.
 
 **Translation (summarization is deprecated[^1]; use [vasiliadi/ai-summarizer-telegram-bot](https://github.com/vasiliadi/ai-summarizer-telegram-bot))**:
-[Gemini Pro/Flash](https://ai.google.dev/pricing) is **free** if you use the Gemini API **from a project that has billing disabled**, without the benefits available in the paid plan.
+[GPT-6 Luna via OpenRouter](https://openrouter.ai/openai/gpt-6-luna) costs about \$0.01 per hour of audio for each step: translation, post-processing or speaker identification.
 
 **Hosting**:
 Free tiers or trials from [Render](https://render.com/pricing), [Google Cloud](https://cloud.google.com/free), [Oracle Cloud](https://www.oracle.com/cloud/free/), [AWS](https://aws.amazon.com/free/), [Azure](https://azure.microsoft.com/en-us/pricing/free-services), [IBM Cloud](https://www.ibm.com/cloud/free), or low-cost [DigitalOcean](https://www.digitalocean.com/), or any provider you like.
 
 **Total**:[^2] \
-Pay as you go for 10 hours audio. \
-Replicate with `whisper-diarization` + free Gemini API + DigitalOcean = \$2.00 + \$0.00 + \$0.10 = **\$2.10** \
-Replicate with `incredibly-fast-whisper` + free Gemini API + DigitalOcean = \$0.70 + \$0.00 + \$0.10 = **\$0.80**
+Pay as you go for 10 hours of audio, with diarization and speaker identification. \
+Replicate with `whisper-diarization` + OpenRouter LLM + DigitalOcean = \$1.35 + \$0.02 + \$0.10 = **\$1.47** \
+Replicate with `incredibly-fast-whisper` + OpenRouter LLM + DigitalOcean = \$0.78 + \$0.02 + \$0.10 = **\$0.90** \
+Replicate with `whisperx` + OpenRouter LLM + DigitalOcean = \$1.03 + \$0.02 + \$0.10 = **\$1.15** \
+OpenRouter with `mai-transcribe-2.5` + OpenRouter LLM + DigitalOcean = \$1.00 + \$0.02 + \$0.10 = **\$1.12** \
+Translation adds about \$0.11 per 10 hours.
 
 > [!NOTE]
 > Prices are subject to change without notice.
@@ -68,7 +71,7 @@ docker compose down
 ```sh
 docker run -p 8080:8080 \
   -e REPLICATE_API_TOKEN=your_token \
-  -e GEMINI_API_KEY=your_key \
+  -e OPENROUTER_API_KEY=your_key \
   -e HF_ACCESS_TOKEN=your_token \
   vasiliadi/transcriber:latest
 ```
@@ -103,7 +106,7 @@ I use four models:
 
 [vaibhavs10/incredibly-fast-whisper](https://replicate.com/vaibhavs10/incredibly-fast-whisper) best for speed \
 [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diarization) best for dialogs \
-[openai/gpt-4o-transcribe](https://replicate.com/openai/gpt-4o-transcribe) best for accuracy \
+[microsoft/mai-transcribe-2.5](https://openrouter.ai/microsoft/mai-transcribe-2.5) best for accuracy (on OpenRouter) \
 [victor-upmeet/whisperx](https://replicate.com/victor-upmeet/whisperx) best overall
 
 Comparison of the same 45-minute audio file (6 speakers) by model (example)
@@ -121,15 +124,15 @@ To avoid this limitation, I compress the audio before uploading (the models appl
 
 For anything longer you would have to split the file, which brings its own problems: splitting purely by time cuts words in half, and post-processing gets harder because speaker identity and timestamps don't survive the seams.
 
-#### Gemini post-processing
+#### LLM post-processing
 
-Diarized transcripts are translated one segment at a time, so every line keeps its own timestamp and speaker label. The cost is that each segment is translated without the context of its neighbours — slightly lower quality than a single pass — plus a short rate-limit pause between calls, which is what makes long files slow. See [languages supported](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models#language-support) for translation.
+Diarized transcripts are translated one segment at a time, so every line keeps its own timestamp and speaker label. The cost is that each segment is translated without the context of its neighbours — slightly lower quality than a single pass — and one LLM call per segment is what makes long files slow.
 
 ### Optional settings
 
 #### HuggingFace.co
 
-For diarization, all models rely on [pyannote.audio](https://huggingface.co/pyannote) solutions. As a user, you must agree to the terms for accessing the models offered by pyannote. Therefore, it is necessary to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1) and obtain a [HuggingFace API token](https://huggingface.co/settings/tokens).
+For diarization, the Replicate models rely on [pyannote.audio](https://huggingface.co/pyannote) solutions. `mai-transcribe-2.5` diarizes on OpenRouter and needs no HuggingFace token. As a user, you must agree to the terms for accessing the models offered by pyannote. Therefore, it is necessary to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1) and obtain a [HuggingFace API token](https://huggingface.co/settings/tokens).
 
 The [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diarization) model also uses the same models for diarization, but the developer uses his own HuggingFace API token. This means that an additional token is not required.
 
@@ -138,7 +141,7 @@ The [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diar
 Example of `.env` file:
 
 ```text
-GEMINI_API_KEY="your_api_key"
+OPENROUTER_API_KEY="your_api_key"
 REPLICATE_API_TOKEN="your_api_key"
 HF_ACCESS_TOKEN="your_api_key" # only for incredibly-fast-whisper and whisperx models with enabled diarization
 PROXY="" # only if you need a proxy for YouTube downloads
@@ -148,7 +151,7 @@ PROXY="" # only if you need a proxy for YouTube downloads
 
 You need to replace the path to the `env_file` in `compose.yaml`.
 
-[Get Gemini API key](https://ai.google.dev/) \
+[Get OpenRouter API key](https://openrouter.ai/settings/keys) \
 [Get Replicate API token](https://replicate.com/account/api-tokens) \
 [Get HF API tokens](https://huggingface.co/settings/tokens), and don't forget to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1). This is needed only for the `incredibly-fast-whisper` model with diarization enabled.
 
@@ -163,7 +166,7 @@ Using [context caching](https://github.com/google-gemini/cookbook/blob/main/quic
 
 |  | Links |
 | ---|--- |
-| Libraries | [streamlit](https://docs.streamlit.io)<br>[Replicate HTTP API](https://replicate.com/docs/reference/http)<br>[Google Gen AI SDK](https://github.com/googleapis/python-genai)<br>[yt-dlp](https://github.com/yt-dlp/yt-dlp)<br>[bs4](https://www.crummy.com/software/BeautifulSoup/bs4/doc/)<br>[curl_cffi](https://github.com/lexiforest/curl_cffi) |
+| Libraries | [streamlit](https://docs.streamlit.io)<br>[Replicate HTTP API](https://replicate.com/docs/reference/http)<br>[OpenRouter API](https://openrouter.ai/docs/api/reference/overview)<br>[yt-dlp](https://github.com/yt-dlp/yt-dlp)<br>[bs4](https://www.crummy.com/software/BeautifulSoup/bs4/doc/)<br>[curl_cffi](https://github.com/lexiforest/curl_cffi) |
 | Docker | [Docker Best Practices](https://testdriven.io/blog/docker-best-practices/)<br><br>[Docker](https://docs.docker.com/language/python/)<br>[Dockerfile reference](https://docs.docker.com/reference/dockerfile/)<br>[Dockerfile Linter](https://hadolint.github.io/hadolint/)<br><br>[.dockerignore](https://docs.docker.com/build/building/context/#dockerignore-files)<br>[.dockerignore validator](https://dockerignore.vw.codes/)<br><br>[Docker Compose](https://docs.docker.com/compose/)<br>[Syntax for environment files in Docker Compose](https://docs.docker.com/compose/environment-variables/env-file/)<br>[Ways to set environment variables with Compose](https://docs.docker.com/compose/environment-variables/set-environment-variables/)<br>[Compose file version 3 reference](https://docs.docker.com/compose/compose-file/compose-file-v3/)|
 | GitHub Actions | [Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions)<br>[Publishing images to Docker Hub and GitHub Packages](https://docs.github.com/en/actions/publishing-packages/publishing-docker-images#publishing-images-to-docker-hub-and-github-packages) |
 | Dev Containers | [An open specification for enriching containers with development specific content and settings](https://containers.dev/)<br>[Developing inside a Container](https://code.visualstudio.com/docs/devcontainers/containers) |
@@ -209,4 +212,4 @@ which may not cover conda/system packages; review them manually if
 `pyproject.toml`'s conda dependencies change.
 
 [^1]: Last supported version is [0.1.0](https://github.com/vasiliadi/transcriber/releases/tag/0.1.0)
-[^2]: For August 2024
+[^2]: Measured in December 2026 on a 40-minute podcast with 4 speakers
