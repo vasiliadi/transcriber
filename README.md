@@ -132,7 +132,7 @@ Diarized transcripts are translated one segment at a time, so every line keeps i
 
 #### HuggingFace.co
 
-For diarization, all models rely on [pyannote.audio](https://huggingface.co/pyannote) solutions. As a user, you must agree to the terms for accessing the models offered by pyannote. Therefore, it is necessary to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1) and obtain a [HuggingFace API token](https://huggingface.co/settings/tokens).
+For diarization, the Replicate models rely on [pyannote.audio](https://huggingface.co/pyannote) solutions. `mai-transcribe-2.5` diarizes on OpenRouter and needs no HuggingFace token. As a user, you must agree to the terms for accessing the models offered by pyannote. Therefore, it is necessary to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1) and obtain a [HuggingFace API token](https://huggingface.co/settings/tokens).
 
 The [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diarization) model also uses the same models for diarization, but the developer uses his own HuggingFace API token. This means that an additional token is not required.
 
