@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -5,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import streamlit as st
@@ -13,25 +14,23 @@ from bs4 import BeautifulSoup
 from curl_cffi import CurlMime, requests
 from curl_cffi.requests.exceptions import RequestException
 from curl_cffi.requests.utils import requote_uri
-from google import genai
-from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from yt_dlp import YoutubeDL
 
 if TYPE_CHECKING:
     from streamlit.runtime.uploaded_file_manager import UploadedFile
 
-# Google Gemini config
-gemini_api_key = os.environ["GEMINI_API_KEY"]
-gemini_client = genai.Client(api_key=gemini_api_key)
-GEMINI_MODEL = "gemini-3.8-flash"
-THINKING_CONFIG = types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH)
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
+# OpenRouter.ai config (LLM post-processing and MAI transcription)
+openrouter_api_key = os.environ["OPENROUTER_API_KEY"]
+OPENROUTER_API_URL = "https://openrouter.ai/api/v1"
+LLM_MODEL = "openai/gpt-6-luna"
+REASONING_EFFORT = "high"
 
 # Replicate.com config
 replicate_api_token = os.environ["REPLICATE_API_TOKEN"]
 REPLICATE_API_URL = "https://api.replicate.com/v1"
-RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 # HuggingFace.co config
 hf_access_token = os.environ["HF_ACCESS_TOKEN"]
@@ -54,13 +53,23 @@ AUDIO_FILE_NAME = f"audio-{RUN_ID}.mp3"
 CONVERTED_FILE_NAME = f"audio-{RUN_ID}.ogg"
 WHISPER_DIARIZATION = "thomasmol/whisper-diarization"
 INCREDIBLY_FAST_WHISPER = "vaibhavs10/incredibly-fast-whisper"
-OPENAI = "openai/gpt-4o-transcribe"
+MAI = "microsoft/mai-transcribe-2.5"  # served by OpenRouter, not Replicate
 WHISPERX = "victor-upmeet/whisperx"
 
 
 class SpeakerMapping(BaseModel):
+    # strict structured outputs require "additionalProperties": false on every object
+    model_config = ConfigDict(extra="forbid")
+
     original_speaker: str
     detected_speaker: str
+
+
+class SpeakerMappings(BaseModel):
+    # a structured-output schema must be an object at the top level, not an array
+    model_config = ConfigDict(extra="forbid")
+
+    speakers: list[SpeakerMapping]
 
 
 # Initialization
@@ -169,35 +178,29 @@ def correct_transcription(
 ) -> str:
     if post_processing:
         prompt = f"Correct any spelling discrepancies in the transcribed text. Split text by speaker. Only add necessary punctuation such as periods, commas, and capitalization, and use only the context provided: <transcribed_text>{transcription}</transcribed_text>"
-        response = gemini_client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="text/plain",
-                thinking_config=THINKING_CONFIG,
-            ),
-        )
-        if response.text is not None:
-            return response.text
+        response = complete(prompt)
+        if response:
+            return response
     return transcription
 
 
-def replicate_request(
+def api_request(
     method: Literal["GET", "POST"],
-    path: str,
+    url: str,
+    token: str,
+    attempts: int,
+    timeout: int = 120,
     **kwargs: Any,
 ) -> Any:
-    # Only GET is retried: a retried POST could create (and bill) a duplicate prediction
-    attempts = 5 if method == "GET" else 1
     for attempt in range(1, attempts + 1):
         delay = 2 ** (attempt - 1)
         try:
             response = requests.request(
                 method,
-                f"{REPLICATE_API_URL}/{path}",
-                headers={"Authorization": f"Bearer {replicate_api_token}"},
+                url,
+                headers={"Authorization": f"Bearer {token}"},
                 verify=True,
-                timeout=120,
+                timeout=timeout,
                 **kwargs,
             )
         except RequestException:  # connection errors and timeouts
@@ -212,6 +215,52 @@ def replicate_request(
                 delay = int(retry_after)
         time.sleep(delay)
     return None  # unreachable: the last attempt returns or raises
+
+
+def replicate_request(
+    method: Literal["GET", "POST"],
+    path: str,
+    **kwargs: Any,
+) -> Any:
+    # Only GET is retried: a retried POST could create (and bill) a duplicate prediction
+    return api_request(
+        method,
+        f"{REPLICATE_API_URL}/{path}",
+        replicate_api_token,
+        attempts=5 if method == "GET" else 1,
+        **kwargs,
+    )
+
+
+def openrouter_request(path: str, payload: dict[str, Any], attempts: int) -> Any:
+    return api_request(
+        "POST",
+        f"{OPENROUTER_API_URL}/{path}",
+        openrouter_api_key,
+        attempts=attempts,
+        timeout=600,  # reasoning and long transcriptions take a while
+        json=payload,
+    )
+
+
+def complete(
+    prompt: str,
+    system: str | None = None,
+    response_format: dict[str, Any] | None = None,
+) -> str | None:
+    messages = [{"role": "user", "content": prompt}]
+    if system is not None:
+        messages.insert(0, {"role": "system", "content": system})
+    payload: dict[str, Any] = {
+        "model": LLM_MODEL,
+        "messages": messages,
+        "reasoning": {"effort": REASONING_EFFORT, "exclude": True},
+    }
+    if response_format is not None:
+        payload["response_format"] = response_format
+    # retried: a repeated chat completion costs a few tokens at most
+    response = openrouter_request("chat/completions", payload, attempts=5)
+    return response["choices"][0]["message"].get("content")
 
 
 def upload_file(audio_file_name: str) -> str:
@@ -232,26 +281,15 @@ def get_latest_model_version(model_name: str) -> str:
     return replicate_request("GET", f"models/{model_name}")["latest_version"]["id"]
 
 
-def run_prediction(
-    model_name: str,
-    model_input: dict[str, Any],
-    official: bool = False,
-) -> Any:
-    if official:  # official models run without a version id
-        prediction = replicate_request(
-            "POST",
-            f"models/{model_name}/predictions",
-            json={"input": model_input},
-        )
-    else:
-        prediction = replicate_request(
-            "POST",
-            "predictions",
-            json={
-                "version": get_latest_model_version(model_name),
-                "input": model_input,
-            },
-        )
+def run_prediction(model_name: str, model_input: dict[str, Any]) -> Any:
+    prediction = replicate_request(
+        "POST",
+        "predictions",
+        json={
+            "version": get_latest_model_version(model_name),
+            "input": model_input,
+        },
+    )
     while prediction["status"] in {"starting", "processing"}:
         time.sleep(10)
         prediction = replicate_request("GET", f"predictions/{prediction['id']}")
@@ -267,33 +305,62 @@ def count_speakers(segments: list[dict[str, Any]]) -> int:
     return max(1, len({s["speaker"] for s in segments}))
 
 
-def process_diarization_for_incredibly_fast_whisper(
-    transcription: list[dict[str, Any]],
+def merge_speaker_chunks(
+    chunks: list[tuple[float, float | None, str, str]],
 ) -> list[dict[str, Any]]:
-    # merge consecutive chunks of the same speaker separated by at most 2 seconds
+    # merge consecutive (start, end, speaker, text) chunks of the same speaker
+    # separated by at most 2 seconds
     output: list[dict[str, Any]] = []
     prev_end: float | None = None
-    for chunk in transcription:
-        start, end = chunk["timestamp"]  # end can be None on the last chunk
+    for start, end, speaker, text in chunks:
         if (
             output
-            and chunk["speaker"] == output[-1]["speaker"]
+            and speaker == output[-1]["speaker"]
             and prev_end is not None
             and start - prev_end <= 2  # noqa: PLR2004
         ):
             output[-1]["end"] = str(end)
-            output[-1]["text"] += " " + chunk["text"]
+            output[-1]["text"] += " " + text
         else:
             output.append(
                 {
                     "start": str(start),
                     "end": str(end),
-                    "speaker": chunk["speaker"],
-                    "text": chunk["text"],
+                    "speaker": speaker,
+                    "text": text,
                 },
             )
         prev_end = end
     return output
+
+
+def process_diarization_for_incredibly_fast_whisper(
+    transcription: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    # end can be None on the last chunk
+    return merge_speaker_chunks(
+        [
+            (*chunk["timestamp"], chunk["speaker"], chunk["text"])
+            for chunk in transcription
+        ],
+    )
+
+
+def process_diarization_for_mai(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # OpenRouter puts the speaker on each word; label it like pyannote does
+    # ("SPEAKER_00"), which identify_speakers() expects
+    return merge_speaker_chunks(
+        [
+            (
+                word["start"],
+                word["end"],
+                f"SPEAKER_{word['speaker']:02d}",
+                word["word"],
+            )
+            for word in words
+            if word.get("type", "word") == "word"
+        ],
+    )
 
 
 def process_whisper_diarization() -> Any:
@@ -335,16 +402,34 @@ def process_incredibly_fast_whisper(
     }
 
 
-def process_openai() -> dict[str, Any]:
-    transcription = run_prediction(
-        OPENAI,
-        {"audio_file": upload_file(CONVERTED_FILE_NAME)},
-        official=True,
-    )
-    return {
-        "num_speakers": 0,
-        "segments": correct_transcription("".join(transcription)),
+def process_mai(
+    diarization: bool = st.session_state.diarization,
+    post_processing: bool = st.session_state.post_processing,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": MAI,
+        # base64 JSON has no 25 MB limit, unlike a multipart upload
+        "input_audio": {
+            "data": base64.b64encode(Path(CONVERTED_FILE_NAME).read_bytes()).decode(),
+            "format": "ogg",
+        },
     }
+    if diarization:
+        payload |= {"diarize": True, "response_format": "verbose_json"}
+    # not retried: a timeout may hide a finished (and billed) transcription
+    transcription = openrouter_request("audio/transcriptions", payload, attempts=1)
+    st.session_state.raw_output = transcription
+    words = transcription.get("words") or []
+    if not diarization or not any("speaker" in word for word in words):
+        return {
+            "num_speakers": 0,
+            "segments": correct_transcription(
+                transcription["text"],
+                post_processing=post_processing,
+            ),
+        }
+    segments = process_diarization_for_mai(words)
+    return {"num_speakers": count_speakers(segments), "segments": segments}
 
 
 def process_whisperx(
@@ -367,7 +452,7 @@ def process_whisperx(
 TRANSCRIBERS = {
     WHISPER_DIARIZATION: process_whisper_diarization,
     INCREDIBLY_FAST_WHISPER: process_incredibly_fast_whisper,
-    OPENAI: process_openai,
+    MAI: process_mai,
     WHISPERX: process_whisperx,
 }
 
@@ -380,16 +465,13 @@ def transcribe() -> dict[str, Any]:
 def translate(
     text: str,
     target_language: str | None = st.session_state.language,
-    chunks: bool = False,
 ) -> str:
     if target_language is None:
         return text
     prompt = f"Translate input text to {target_language}. Return only translated text: <input_text>{text}</input_text>"
-    translation = gemini_client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=dedent("""
+    translation = complete(
+        prompt,
+        system=dedent("""
                 You are a language model specializing in accurate, context-sensitive translations.
                 Translate each text with precise meaning and maintain the original tone and style.
                 Adapt idioms, cultural references, and metaphors for naturalness in the target language.
@@ -400,16 +482,8 @@ def translate(
                 Use polite, respectful language, adjusting formality as appropriate for the text type (e.g., legal, business, casual).
                 I want you to only reply the translation, do not write notes or explanations.
                 """).strip(),
-            response_mime_type="text/plain",
-            thinking_config=THINKING_CONFIG,
-        ),
     )
-    if chunks:
-        # Gemini Flash rate limit https://ai.google.dev/gemini-api/docs/rate-limits
-        time.sleep(5)
-    if translation.text is not None:
-        return translation.text
-    return text
+    return translation or text
 
 
 @st.cache_data(show_spinner=False)
@@ -419,16 +493,18 @@ def identify_speakers(transcription: dict[str, Any]) -> dict[str, str]:
         'If a speaker cannot be identified, return their original label as the detected name (e.g. original_speaker="SPEAKER_00", detected_speaker="SPEAKER_00"). '
         "Return one entry per unique speaker."
     )
-    names = gemini_client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=list[SpeakerMapping],
-            thinking_config=THINKING_CONFIG,
-        ),
+    names = complete(
+        prompt,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "speaker_mappings",
+                "strict": True,
+                "schema": SpeakerMappings.model_json_schema(),
+            },
+        },
     )
-    parsed = cast("list[SpeakerMapping] | None", names.parsed)
+    parsed = SpeakerMappings.model_validate_json(names).speakers if names else []
     if not parsed:
         st.error("Can't identify speakers 🙈", icon="🚨")
         st.stop()
@@ -457,7 +533,7 @@ def process_transcription() -> None:
             for segment in transcription["segments"]:
                 text = str(segment["text"]).replace("$", r"\$")
                 st.markdown(
-                    f"**{convert_to_minutes(segment['start'])}:** {translate(text, chunks=True)}",
+                    f"**{convert_to_minutes(segment['start'])}:** {translate(text)}",
                 )
         elif transcription["num_speakers"] == 0:  # plain text
             st.markdown(translate(transcription["segments"]).replace("$", r"\$"))
@@ -470,7 +546,7 @@ def process_transcription() -> None:
             for segment in transcription["segments"]:
                 text = str(segment["text"]).replace("$", r"\$")
                 st.markdown(
-                    f"**{convert_to_minutes(segment['start'])} - {names.get(segment['speaker'], segment['speaker'])}:** {translate(text, chunks=True)}",
+                    f"**{convert_to_minutes(segment['start'])} - {names.get(segment['speaker'], segment['speaker'])}:** {translate(text)}",
                 )
         if st.session_state.raw_json:
             data = json.dumps(st.session_state.raw_output)
@@ -523,7 +599,7 @@ if advanced:
         st.radio(
             label="Select option",
             label_visibility="collapsed",
-            options=[WHISPER_DIARIZATION, INCREDIBLY_FAST_WHISPER, OPENAI, WHISPERX],
+            options=[WHISPER_DIARIZATION, INCREDIBLY_FAST_WHISPER, MAI, WHISPERX],
             captions=[
                 "best for dialogs",
                 "best for speed",
@@ -534,7 +610,7 @@ if advanced:
             horizontal=False,
         )
     with col2_model_settings:
-        if st.session_state.model_name in {INCREDIBLY_FAST_WHISPER, WHISPERX}:
+        if st.session_state.model_name in {INCREDIBLY_FAST_WHISPER, MAI, WHISPERX}:
             if st.session_state.diarization:
                 st.session_state.post_processing = False
             else:
@@ -544,7 +620,7 @@ if advanced:
                 "Enable speaker identification",
                 key="speaker_identification",
             )
-        if st.session_state.model_name == INCREDIBLY_FAST_WHISPER:
+        if st.session_state.model_name in {INCREDIBLY_FAST_WHISPER, MAI}:
             st.checkbox("Enable diarization", key="diarization")
             st.checkbox(
                 "Enable speaker identification",
@@ -556,8 +632,6 @@ if advanced:
                 disabled=st.session_state.diarization,
                 key="post_processing",
             )
-        if st.session_state.model_name == OPENAI:
-            st.checkbox("Enable post-processing", key="post_processing")
         if st.session_state.model_name == WHISPERX:
             st.checkbox("Enable diarization", key="diarization")
             st.checkbox(
