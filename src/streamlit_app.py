@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import urldefrag, urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 import streamlit as st
 from bs4 import BeautifulSoup
@@ -131,7 +131,15 @@ def download(url: Any) -> None:
             else:
                 parsed_url = urlparse(url)
                 is_overcast_episode = parsed_url.hostname in OVERCAST_HOSTS
-                if is_overcast_episode and parsed_url.path.startswith("/+"):
+                if (
+                    is_overcast_episode and not parsed_url.path.startswith("/+")
+                ) or parsed_url.hostname in {"castro.fm", "www.castro.fm"}:
+                    st.error(
+                        "Paste an Overcast episode link (overcast.fm/+…)",
+                        icon="🚨",
+                    )
+                    st.stop()
+                if is_overcast_episode:
                     page = BeautifulSoup(fetch(url).content, "html.parser")
                     source = page.select_one("audio#audioplayer source[src]")
                     src = source.get("src") if source is not None else None
@@ -142,7 +150,7 @@ def download(url: Any) -> None:
                         )
                         st.stop()
                     # drop the player's "#t=0" start-time fragment
-                    url = urldefrag(src.strip()).url
+                    url = urldefrag(urljoin(url, src.strip())).url
                 # stream to disk; with stream=True the timeout limits stalls,
                 # not the whole transfer
                 downloaded_file = fetch(url, stream=True)
