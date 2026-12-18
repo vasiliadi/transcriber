@@ -32,9 +32,6 @@ REASONING_EFFORT = "high"
 replicate_api_token = os.environ["REPLICATE_API_TOKEN"]
 REPLICATE_API_URL = "https://api.replicate.com/v1"
 
-# HuggingFace.co config
-hf_access_token = os.environ["HF_ACCESS_TOKEN"]
-
 # Proxy for YouTube (yt-dlp) downloads only
 proxy = os.environ.get("PROXY")
 YOUTUBE_HOSTS = {
@@ -54,9 +51,7 @@ RUN_ID = uuid.uuid4().hex
 AUDIO_FILE_NAME = f"audio-{RUN_ID}.mp3"
 CONVERTED_FILE_NAME = f"audio-{RUN_ID}.ogg"
 WHISPER_DIARIZATION = "thomasmol/whisper-diarization"
-INCREDIBLY_FAST_WHISPER = "vaibhavs10/incredibly-fast-whisper"
 MAI = "microsoft/mai-transcribe-2.5"  # served by OpenRouter, not Replicate
-WHISPERX = "victor-upmeet/whisperx"
 
 
 class SpeakerMapping(BaseModel):
@@ -78,10 +73,10 @@ class SpeakerMappings(BaseModel):
 DEFAULTS = {
     "mode": "YouTube, Overcast or audio file link",
     "language": None,
-    "model_name": WHISPER_DIARIZATION,
-    "post_processing": True,
+    "model_name": MAI,
+    "post_processing": False,
     "diarization": True,
-    "speaker_identification": True,
+    "speaker_identification": False,
     "raw_json": False,
     "raw_output": None,
 }
@@ -348,18 +343,6 @@ def merge_speaker_chunks(
     return output
 
 
-def process_diarization_for_incredibly_fast_whisper(
-    transcription: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    # end can be None on the last chunk
-    return merge_speaker_chunks(
-        [
-            (*chunk["timestamp"], chunk["speaker"], chunk["text"])
-            for chunk in transcription
-        ],
-    )
-
-
 def process_diarization_for_mai(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     # OpenRouter puts the speaker on each word; label it like pyannote does
     # ("SPEAKER_00"), which identify_speakers() expects
@@ -385,35 +368,6 @@ def process_whisper_diarization() -> Any:
             "transcript_output_format": "segments_only",
         },
     )
-
-
-def process_incredibly_fast_whisper(
-    diarization: bool = st.session_state.diarization,
-    post_processing: bool = st.session_state.post_processing,
-) -> dict[str, Any]:
-    transcription: Any = run_prediction(
-        INCREDIBLY_FAST_WHISPER,
-        {
-            "audio": upload_file(CONVERTED_FILE_NAME),
-            "hf_token": hf_access_token,
-            "diarise_audio": diarization,
-        },
-    )
-    # Diarized output is a list of segments plus the full transcript as the last item;
-    # a dict means no diarization (disabled, or pyannote failed to load)
-    if isinstance(transcription, dict):
-        return {
-            "num_speakers": 0,
-            "segments": correct_transcription(
-                transcription["text"],
-                post_processing=post_processing,
-            ),
-        }
-    segments = transcription[:-1]
-    return {
-        "num_speakers": count_speakers(segments),
-        "segments": process_diarization_for_incredibly_fast_whisper(segments),
-    }
 
 
 def process_mai(
@@ -446,28 +400,9 @@ def process_mai(
     return {"num_speakers": count_speakers(segments), "segments": segments}
 
 
-def process_whisperx(
-    diarization: bool = st.session_state.diarization,
-) -> dict[str, Any]:
-    segments = run_prediction(
-        WHISPERX,
-        {
-            "audio_file": upload_file(CONVERTED_FILE_NAME),
-            "diarization": diarization,
-            "huggingface_access_token": hf_access_token,
-        },
-    )["segments"]
-    return {
-        "num_speakers": count_speakers(segments) if diarization else 1,
-        "segments": segments,
-    }
-
-
 TRANSCRIBERS = {
     WHISPER_DIARIZATION: process_whisper_diarization,
-    INCREDIBLY_FAST_WHISPER: process_incredibly_fast_whisper,
     MAI: process_mai,
-    WHISPERX: process_whisperx,
 }
 
 
@@ -613,28 +548,25 @@ if advanced:
         st.radio(
             label="Select option",
             label_visibility="collapsed",
-            options=[WHISPER_DIARIZATION, INCREDIBLY_FAST_WHISPER, MAI, WHISPERX],
+            options=[WHISPER_DIARIZATION, MAI],
             captions=[
                 "best for dialogs",
-                "best for speed",
-                "best in accuracy",
-                "new best for dialogs",
+                "best overall",
             ],
             key="model_name",
             horizontal=False,
         )
     with col2_model_settings:
-        if st.session_state.model_name in {INCREDIBLY_FAST_WHISPER, MAI, WHISPERX}:
-            if st.session_state.diarization:
-                st.session_state.post_processing = False
-            else:
-                st.session_state.speaker_identification = False
         if st.session_state.model_name == WHISPER_DIARIZATION:
             st.checkbox(
                 "Enable speaker identification",
                 key="speaker_identification",
             )
-        if st.session_state.model_name in {INCREDIBLY_FAST_WHISPER, MAI}:
+        if st.session_state.model_name == MAI:
+            if st.session_state.diarization:
+                st.session_state.post_processing = False
+            else:
+                st.session_state.speaker_identification = False
             st.checkbox("Enable diarization", key="diarization")
             st.checkbox(
                 "Enable speaker identification",
@@ -645,13 +577,6 @@ if advanced:
                 "Enable post-processing",
                 disabled=st.session_state.diarization,
                 key="post_processing",
-            )
-        if st.session_state.model_name == WHISPERX:
-            st.checkbox("Enable diarization", key="diarization")
-            st.checkbox(
-                "Enable speaker identification",
-                disabled=not st.session_state.diarization,
-                key="speaker_identification",
             )
 
     st.checkbox("Enable Raw JSON download", key="raw_json")

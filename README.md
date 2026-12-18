@@ -36,8 +36,6 @@ Free tiers or trials from [Render](https://render.com/pricing), [Google Cloud](h
 **Total**:[^2] \
 Pay as you go for 10 hours of audio, with diarization and speaker identification. \
 Replicate with `whisper-diarization` + OpenRouter LLM + DigitalOcean = \$1.35 + \$0.02 + \$0.10 = **\$1.47** \
-Replicate with `incredibly-fast-whisper` + OpenRouter LLM + DigitalOcean = \$0.78 + \$0.02 + \$0.10 = **\$0.90** \
-Replicate with `whisperx` + OpenRouter LLM + DigitalOcean = \$1.03 + \$0.02 + \$0.10 = **\$1.15** \
 OpenRouter with `mai-transcribe-2.5` + OpenRouter LLM + DigitalOcean = \$1.00 + \$0.02 + \$0.10 = **\$1.12** \
 Translation adds about \$0.11 per 10 hours.
 
@@ -74,7 +72,6 @@ docker compose down
 docker run -p 8080:8080 \
   -e REPLICATE_API_TOKEN=your_token \
   -e OPENROUTER_API_KEY=your_key \
-  -e HF_ACCESS_TOKEN=your_token \
   vasiliadi/transcriber:latest
 ```
 
@@ -104,15 +101,10 @@ pixi run start
 
 [Running the Whisper model on Replicate](https://replicate.com/openai/whisper) is much cheaper than using the [OpenAI API for Whisper](https://openai.com/pricing).
 
-I use four models:
+I use two models:
 
-[vaibhavs10/incredibly-fast-whisper](https://replicate.com/vaibhavs10/incredibly-fast-whisper) best for speed \
 [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diarization) best for dialogs \
-[microsoft/mai-transcribe-2.5](https://openrouter.ai/microsoft/mai-transcribe-2.5) best for accuracy (on OpenRouter) \
-[victor-upmeet/whisperx](https://replicate.com/victor-upmeet/whisperx) best overall
-
-Comparison of the same 45-minute audio file (6 speakers) by model (example)
-![Comparison of processing times by model](model-comparison.png)
+[microsoft/mai-transcribe-2.5](https://openrouter.ai/microsoft/mai-transcribe-2.5) best overall, used by default (on OpenRouter)
 
 ### Limitations
 
@@ -130,14 +122,6 @@ For anything longer you would have to split the file, which brings its own probl
 
 Diarized transcripts are translated one segment at a time, so every line keeps its own timestamp and speaker label. The cost is that each segment is translated without the context of its neighbours — slightly lower quality than a single pass — and one LLM call per segment is what makes long files slow.
 
-### Optional settings
-
-#### HuggingFace.co
-
-For diarization, the Replicate models rely on [pyannote.audio](https://huggingface.co/pyannote) solutions. `mai-transcribe-2.5` diarizes on OpenRouter and needs no HuggingFace token. As a user, you must agree to the terms for accessing the models offered by pyannote. Therefore, it is necessary to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1) and obtain a [HuggingFace API token](https://huggingface.co/settings/tokens).
-
-The [thomasmol/whisper-diarization](https://replicate.com/thomasmol/whisper-diarization) model also uses the same models for diarization, but the developer uses his own HuggingFace API token. This means that an additional token is not required.
-
 ### Config
 
 Example of `.env` file:
@@ -145,7 +129,6 @@ Example of `.env` file:
 ```text
 OPENROUTER_API_KEY="your_api_key"
 REPLICATE_API_TOKEN="your_api_key"
-HF_ACCESS_TOKEN="your_api_key" # only for incredibly-fast-whisper and whisperx models with enabled diarization
 PROXY="" # only if you need a proxy for YouTube downloads
 ```
 
@@ -154,8 +137,7 @@ PROXY="" # only if you need a proxy for YouTube downloads
 You need to replace the path to the `env_file` in `compose.yaml`.
 
 [Get OpenRouter API key](https://openrouter.ai/settings/keys) \
-[Get Replicate API token](https://replicate.com/account/api-tokens) \
-[Get HF API tokens](https://huggingface.co/settings/tokens), and don't forget to accept the terms for [pyannote/segmentation-3.0](https://hf.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-3.1](https://hf.co/pyannote/speaker-diarization-3.1). This is needed only for the `incredibly-fast-whisper` model with diarization enabled.
+[Get Replicate API token](https://replicate.com/account/api-tokens)
 
 [Streamlit Secrets management](https://docs.streamlit.io/develop/concepts/connections/secrets-management)
 
