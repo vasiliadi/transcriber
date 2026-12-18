@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 import streamlit as st
 from bs4 import BeautifulSoup
@@ -44,6 +44,8 @@ YOUTUBE_HOSTS = {
     "music.youtube.com",
     "youtu.be",
 }
+# Podcast episode pages (overcast.fm/+...) are parsed for the audio URL
+OVERCAST_HOSTS = {"overcast.fm", "www.overcast.fm"}
 
 # Constants
 # Unique per script run, so concurrent sessions never share or delete each
@@ -74,7 +76,7 @@ class SpeakerMappings(BaseModel):
 
 # Initialization
 DEFAULTS = {
-    "mode": "YouTube or link to an audio file",
+    "mode": "YouTube, Overcast or audio file link",
     "language": None,
     "model_name": WHISPER_DIARIZATION,
     "post_processing": True,
@@ -111,7 +113,7 @@ def download(url: Any) -> None:
         if st.session_state.mode == "Uploaded file":
             with Path(AUDIO_FILE_NAME).open("wb") as f:
                 f.write(url.getbuffer())
-        elif st.session_state.mode == "YouTube or link to an audio file":
+        elif st.session_state.mode == "YouTube, Overcast or audio file link":
             if urlparse(url).hostname in YOUTUBE_HOSTS:
                 ydl_opts = {
                     "format": "worstaudio",
@@ -127,16 +129,28 @@ def download(url: Any) -> None:
                 with YoutubeDL(ydl_opts) as ydl:
                     ydl.download(url)
             else:
-                if url.startswith("https://castro.fm/episode/"):
-                    source = BeautifulSoup(fetch(url).content, "html.parser").source
+                parsed_url = urlparse(url)
+                is_overcast_episode = parsed_url.hostname in OVERCAST_HOSTS
+                if (
+                    is_overcast_episode and not parsed_url.path.startswith("/+")
+                ) or parsed_url.hostname in {"castro.fm", "www.castro.fm"}:
+                    st.error(
+                        "Paste an Overcast episode link (overcast.fm/+…)",
+                        icon="🚨",
+                    )
+                    st.stop()
+                if is_overcast_episode:
+                    page = BeautifulSoup(fetch(url).content, "html.parser")
+                    source = page.select_one("audio#audioplayer source[src]")
                     src = source.get("src") if source is not None else None
                     if not isinstance(src, str) or not src.strip():
                         st.error(
-                            "Could not extract audio URL from castro.fm page",
+                            "Could not extract audio URL from overcast.fm page",
                             icon="🚨",
                         )
                         st.stop()
-                    url = src
+                    # drop the player's "#t=0" start-time fragment
+                    url = urldefrag(urljoin(url, src.strip())).url
                 # stream to disk; with stream=True the timeout limits stalls,
                 # not the whole transfer
                 downloaded_file = fetch(url, stream=True)
@@ -564,7 +578,7 @@ st.title("Transcribe & Translate Audio Files")
 
 st.radio(
     label="Choose what to transcribe:",
-    options=["Uploaded file", "YouTube or link to an audio file"],
+    options=["Uploaded file", "YouTube, Overcast or audio file link"],
     key="mode",
 )
 
@@ -575,9 +589,9 @@ if st.session_state.mode == "Uploaded file":
         # https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/audio-understanding#audio-requirements
         type=["wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a", "mp4", "mov"],
     )
-if st.session_state.mode == "YouTube or link to an audio file":
+if st.session_state.mode == "YouTube, Overcast or audio file link":
     data_input = st.text_input(
-        label="Enter a YouTube URL or audio link:",
+        label="Enter a YouTube URL, Overcast episode link (overcast.fm/+…) or audio link:",
         placeholder="https://traffic.megaphone.fm/GLD4878952581.mp3",
     )
 
@@ -656,7 +670,7 @@ if go:
         if st.session_state.mode == "Uploaded file" and data_input is None:
             st.error("Upload an audio file.", icon="🚨")
         elif (
-            st.session_state.mode == "YouTube or link to an audio file"
+            st.session_state.mode == "YouTube, Overcast or audio file link"
             and isinstance(data_input, str)
             and not data_input.strip()
         ):

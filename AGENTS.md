@@ -44,4 +44,4 @@ Every `process_*` builds that dict except `process_whisper_diarization()`, which
 
 ## Environment variables
 
-`OPENROUTER_API_KEY`, `REPLICATE_API_TOKEN` and `HF_ACCESS_TOKEN` are required: read with `os.environ[...]`, they fail at startup when missing. `PROXY` is applied only to YouTube downloads (yt-dlp in `download()`), by design: castro.fm, direct audio links, Replicate and OpenRouter API calls go direct, so don't pass the proxy to the `curl_cffi` fetches. It uses `os.environ.get`, so an unset value silently means no proxy.
+`OPENROUTER_API_KEY`, `REPLICATE_API_TOKEN` and `HF_ACCESS_TOKEN` are required: read with `os.environ[...]`, they fail at startup when missing. `PROXY` is applied only to YouTube downloads (yt-dlp in `download()`), by design: overcast.fm pages, direct audio links, Replicate and OpenRouter API calls go direct, so don't pass the proxy to the `curl_cffi` fetches. It uses `os.environ.get`, so an unset value silently means no proxy.

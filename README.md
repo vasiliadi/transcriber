@@ -12,6 +12,8 @@ Transcriber &amp; translator for audio files. Like Otter.ai, but open-source and
 
 ![Screenshot](screenshot.png)
 
+**Supported inputs**: an uploaded audio/video file, a YouTube URL, a direct link to an audio file, or an [Overcast](https://overcast.fm/) episode page — the audio URL is extracted from the page automatically.
+
 ## Otter.ai
 
 [Otter.ai](https://otter.ai/pricing) monthly subscription is **\$16.99** per user. \
