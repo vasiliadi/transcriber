@@ -17,13 +17,13 @@ Run the app through `pixi`, never bare `python` or `streamlit`. Run the checkers
 
 input (upload / URL / YouTube via yt-dlp) → `download()` → `compress_audio()` (ffmpeg → mono Opus/ogg, 16 kbps) → `transcribe()` → `process_transcription()` renders it → `clean_up()` (in a `finally`)
 
-`transcribe()` dispatches to one of four models, each with its own `process_*` function. Three run on Replicate, with no SDK: `run_prediction()` calls the [HTTP API](https://replicate.com/docs/reference/http) with `curl_cffi` — `upload_file()` posts the audio to `/files`, then it creates a prediction pinned to the model's `latest_version` and polls it until it finishes. `MAI` runs on OpenRouter instead: `process_mai()` sends the audio base64-encoded to `/audio/transcriptions` (with `diarize` and `verbose_json` when diarization is on), sets `raw_output` itself, and groups the speaker-labelled `words` into segments.
+`transcribe()` dispatches to one of two models, each with its own `process_*` function. `WHISPER_DIARIZATION` runs on Replicate, with no SDK: `run_prediction()` calls the [HTTP API](https://replicate.com/docs/reference/http) with `curl_cffi` — `upload_file()` posts the audio to `/files`, then it creates a prediction pinned to the model's `latest_version` and polls it until it finishes. `MAI` runs on OpenRouter instead: `process_mai()` sends the audio base64-encoded to `/audio/transcriptions` (with `diarize` and `verbose_json` when diarization is on), sets `raw_output` itself, and groups the speaker-labelled `words` into segments.
 
 All OpenRouter and Replicate calls go through `api_request()`, which retries 429/5xx and connection errors. Only calls that are safe to repeat are retried: Replicate GETs and chat completions, never a Replicate prediction or an OpenRouter transcription.
 
 An LLM on OpenRouter (`LLM_MODEL`, through `complete()` → `/chat/completions`) handles the post-processing, at two points:
 
-- `correct_transcription()` runs inside `process_incredibly_fast_whisper()` and `process_mai()` only, when there is no diarization.
+- `correct_transcription()` runs inside `process_mai()` only, when the result has no speaker labels: diarization is off, or it is on but no returned word has a `speaker`. It is a no-op unless `post_processing` is on.
 - `translate()` (a no-op when no language is selected) and `identify_speakers()` (only when `num_speakers > 1`) run inside `process_transcription()`, during rendering.
 
 `process_transcription()` expects `{"num_speakers": int, "segments": ...}` and branches on `num_speakers`:
@@ -44,4 +44,4 @@ Every `process_*` builds that dict except `process_whisper_diarization()`, which
 
 ## Environment variables
 
-`OPENROUTER_API_KEY`, `REPLICATE_API_TOKEN` and `HF_ACCESS_TOKEN` are required: read with `os.environ[...]`, they fail at startup when missing. `PROXY` is applied only to YouTube downloads (yt-dlp in `download()`), by design: overcast.fm pages, direct audio links, Replicate and OpenRouter API calls go direct, so don't pass the proxy to the `curl_cffi` fetches. It uses `os.environ.get`, so an unset value silently means no proxy.
+`OPENROUTER_API_KEY` and `REPLICATE_API_TOKEN` are required: read with `os.environ[...]`, they fail at startup when missing. `PROXY` is applied only to YouTube downloads (yt-dlp in `download()`), by design: overcast.fm pages, direct audio links, Replicate and OpenRouter API calls go direct, so don't pass the proxy to the `curl_cffi` fetches. It uses `os.environ.get`, so an unset value silently means no proxy.

@@ -51,7 +51,6 @@ Then create `.streamlit/secrets.toml` with the following content, filling in rea
 ```toml
 OPENROUTER_API_KEY = "..."
 REPLICATE_API_TOKEN = "..."
-HF_ACCESS_TOKEN = "..."
 # PROXY = "..."  # optional, YouTube downloads only — remove the leading # and set a value only if needed
 ```
 
@@ -59,10 +58,6 @@ HF_ACCESS_TOKEN = "..."
 
 - `OPENROUTER_API_KEY` — https://openrouter.ai/settings/keys
 - `REPLICATE_API_TOKEN` — https://replicate.com/account/api-tokens
-- `HF_ACCESS_TOKEN` — https://huggingface.co/settings/tokens
-  - After obtaining the token, the user must also accept the model conditions at:
-    - https://hf.co/pyannote/segmentation-3.0
-    - https://hf.co/pyannote/speaker-diarization-3.1
 
 Do **not** write API key values into any issue, log, or output.
 
@@ -94,4 +89,4 @@ Include the following details in the issue — **never include API key values**:
 - Pixi version (`pixi --version`)
 - Which step failed (clone / secrets / `pixi run start`)
 - Last ~30 lines of terminal output from the failing command
-- Confirmation that `.streamlit/secrets.toml` exists and contains all three required keys (names only, not values)
+- Confirmation that `.streamlit/secrets.toml` exists and contains both required keys (names only, not values)
