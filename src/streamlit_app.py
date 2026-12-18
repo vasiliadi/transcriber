@@ -76,7 +76,7 @@ class SpeakerMappings(BaseModel):
 
 # Initialization
 DEFAULTS = {
-    "mode": "YouTube or link to an audio file",
+    "mode": "YouTube, Overcast or audio file link",
     "language": None,
     "model_name": WHISPER_DIARIZATION,
     "post_processing": True,
@@ -113,7 +113,7 @@ def download(url: Any) -> None:
         if st.session_state.mode == "Uploaded file":
             with Path(AUDIO_FILE_NAME).open("wb") as f:
                 f.write(url.getbuffer())
-        elif st.session_state.mode == "YouTube or link to an audio file":
+        elif st.session_state.mode == "YouTube, Overcast or audio file link":
             if urlparse(url).hostname in YOUTUBE_HOSTS:
                 ydl_opts = {
                     "format": "worstaudio",
@@ -578,7 +578,7 @@ st.title("Transcribe & Translate Audio Files")
 
 st.radio(
     label="Choose what to transcribe:",
-    options=["Uploaded file", "YouTube or link to an audio file"],
+    options=["Uploaded file", "YouTube, Overcast or audio file link"],
     key="mode",
 )
 
@@ -589,9 +589,9 @@ if st.session_state.mode == "Uploaded file":
         # https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/audio-understanding#audio-requirements
         type=["wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a", "mp4", "mov"],
     )
-if st.session_state.mode == "YouTube or link to an audio file":
+if st.session_state.mode == "YouTube, Overcast or audio file link":
     data_input = st.text_input(
-        label="Enter a YouTube URL or audio link:",
+        label="Enter a YouTube URL, Overcast episode link (overcast.fm/+…) or audio link:",
         placeholder="https://traffic.megaphone.fm/GLD4878952581.mp3",
     )
 
@@ -670,7 +670,7 @@ if go:
         if st.session_state.mode == "Uploaded file" and data_input is None:
             st.error("Upload an audio file.", icon="🚨")
         elif (
-            st.session_state.mode == "YouTube or link to an audio file"
+            st.session_state.mode == "YouTube, Overcast or audio file link"
             and isinstance(data_input, str)
             and not data_input.strip()
         ):
