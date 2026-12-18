@@ -12,7 +12,7 @@ Transcriber &amp; translator for audio files. Like Otter.ai, but open-source and
 
 ![Screenshot](screenshot.png)
 
-**Supported inputs**: an uploaded audio/video file, a YouTube URL, a direct link to an audio file, or an [Overcast](https://overcast.fm/) episode page (e.g. `https://overcast.fm/+AAPNJOD72og`) — the audio URL is extracted from the page automatically.
+**Supported inputs**: an uploaded audio/video file, a YouTube URL, a direct link to an audio file, or an [Overcast](https://overcast.fm/) episode page — the audio URL is extracted from the page automatically.
 
 ## Otter.ai
 
