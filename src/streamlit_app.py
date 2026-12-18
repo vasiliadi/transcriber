@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urldefrag, urlparse
 
 import streamlit as st
 from bs4 import BeautifulSoup
@@ -44,6 +44,8 @@ YOUTUBE_HOSTS = {
     "music.youtube.com",
     "youtu.be",
 }
+# Podcast episode pages (overcast.fm/+...) are parsed for the audio URL
+OVERCAST_HOSTS = {"overcast.fm", "www.overcast.fm"}
 
 # Constants
 # Unique per script run, so concurrent sessions never share or delete each
@@ -127,16 +129,20 @@ def download(url: Any) -> None:
                 with YoutubeDL(ydl_opts) as ydl:
                     ydl.download(url)
             else:
-                if url.startswith("https://castro.fm/episode/"):
-                    source = BeautifulSoup(fetch(url).content, "html.parser").source
+                parsed_url = urlparse(url)
+                is_overcast_episode = parsed_url.hostname in OVERCAST_HOSTS
+                if is_overcast_episode and parsed_url.path.startswith("/+"):
+                    page = BeautifulSoup(fetch(url).content, "html.parser")
+                    source = page.select_one("audio#audioplayer source[src]")
                     src = source.get("src") if source is not None else None
                     if not isinstance(src, str) or not src.strip():
                         st.error(
-                            "Could not extract audio URL from castro.fm page",
+                            "Could not extract audio URL from overcast.fm page",
                             icon="🚨",
                         )
                         st.stop()
-                    url = src
+                    # drop the player's "#t=0" start-time fragment
+                    url = urldefrag(src.strip()).url
                 # stream to disk; with stream=True the timeout limits stalls,
                 # not the whole transfer
                 downloaded_file = fetch(url, stream=True)
