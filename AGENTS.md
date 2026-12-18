@@ -23,7 +23,7 @@ All OpenRouter and Replicate calls go through `api_request()`, which retries 429
 
 An LLM on OpenRouter (`LLM_MODEL`, through `complete()` → `/chat/completions`) handles the post-processing, at two points:
 
-- `correct_transcription()` runs inside `process_mai()` only, when there is no diarization.
+- `correct_transcription()` runs inside `process_mai()` only, when the result has no speaker labels: diarization is off, or it is on but no returned word has a `speaker`. It is a no-op unless `post_processing` is on.
 - `translate()` (a no-op when no language is selected) and `identify_speakers()` (only when `num_speakers > 1`) run inside `process_transcription()`, during rendering.
 
 `process_transcription()` expects `{"num_speakers": int, "segments": ...}` and branches on `num_speakers`:
