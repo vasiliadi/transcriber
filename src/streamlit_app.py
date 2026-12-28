@@ -2,6 +2,7 @@ import base64
 import ipaddress
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -50,8 +51,11 @@ OVERCAST_HOSTS = {"overcast.fm", "www.overcast.fm"}
 # Unique per script run, so concurrent sessions never share or delete each
 # other's files (Streamlit re-executes this module for every run)
 RUN_ID = uuid.uuid4().hex
-AUDIO_FILE_NAME = f"audio-{RUN_ID}.mp3"
-CONVERTED_FILE_NAME = f"audio-{RUN_ID}.ogg"
+# Recordings may be sensitive: download() creates this directory accessible only to
+# the current user, whatever the permissions of the files inside
+AUDIO_DIR = Path(f"audio-{RUN_ID}")
+AUDIO_FILE_NAME = str(AUDIO_DIR / "audio.mp3")
+CONVERTED_FILE_NAME = str(AUDIO_DIR / "audio.ogg")
 WHISPER_DIARIZATION = "thomasmol/whisper-diarization"
 MAI = "microsoft/mai-transcribe-2.5"  # served by OpenRouter, not Replicate
 # FFmpeg detects the format from the content, not the extension. Allow only
@@ -150,6 +154,7 @@ def fetch(url: str, stream: bool = False) -> requests.Response:
 
 
 def download(url: Any) -> None:
+    AUDIO_DIR.mkdir(mode=0o700)
     with st.spinner("Uploading the file to the server..."):
         if st.session_state.mode == "Uploaded file":
             with Path(AUDIO_FILE_NAME).open("wb") as f:
@@ -158,7 +163,7 @@ def download(url: Any) -> None:
             if urlparse(url).hostname in YOUTUBE_HOSTS:
                 ydl_opts = {
                     "format": "worstaudio",
-                    "outtmpl": Path(AUDIO_FILE_NAME).stem,
+                    "outtmpl": str(Path(AUDIO_FILE_NAME).with_suffix("")),
                     "proxy": proxy,
                     "postprocessors": [
                         {
@@ -516,10 +521,12 @@ def convert_to_minutes(seconds: float | str) -> str:
 
 
 def clean_up() -> None:
-    if Path(CONVERTED_FILE_NAME).is_file():
-        Path(CONVERTED_FILE_NAME).unlink()
-    if Path(AUDIO_FILE_NAME).is_file():
-        Path(AUDIO_FILE_NAME).unlink()
+    if not AUDIO_DIR.is_dir():  # nothing was downloaded
+        return
+    try:
+        shutil.rmtree(AUDIO_DIR)
+    except OSError as e:
+        st.error(f"Could not delete the audio files in {AUDIO_DIR}: {e}", icon="🚨")
 
 
 def process_transcription() -> None:
