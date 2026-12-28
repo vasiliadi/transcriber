@@ -45,7 +45,7 @@ Translation adds about \$0.11 per 10 hours.
 ## How to start
 
 > [!WARNING]
-> The app has no login: anyone who can open it can spend your OpenRouter and Replicate credits. The commands below make it available only on your computer. If you host it elsewhere, restrict access to it yourself, for example with an authenticating reverse proxy or a VPN.
+> The app has no login: anyone who can open it can spend your OpenRouter and Replicate credits. The commands below make it available only on your computer (with Docker, this needs Docker Engine 28 or newer). If you host it elsewhere, restrict access to it yourself, for example with an authenticating reverse proxy or a VPN.
 
 **AI agent setup (one-liner):**
 
