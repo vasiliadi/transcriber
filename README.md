@@ -23,7 +23,7 @@ You get:
 ## The Transcriber app
 
 **Transcription**:
-[Replicate AI models cloud-hosting](https://replicate.com/pricing) and [OpenRouter](https://openrouter.ai/microsoft/mai-transcribe-2.5) with current prices and models used, 1200 minutes will cost approximately **\$1.60 - \$2.70** \
+[Replicate AI models cloud-hosting](https://replicate.com/pricing) and [OpenRouter](https://openrouter.ai/microsoft/mai-transcribe-2.5) with current prices and models used, 1200 minutes will cost approximately **\$2.00 - \$2.70** \
 At least three times cheaper with the same or even better quality of transcription, in my opinion. \
 And you pay as you go.
 
