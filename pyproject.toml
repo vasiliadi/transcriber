@@ -120,7 +120,7 @@ exclude-newer = "3d"
 transcriber = { path = ".", editable = true }
 
 [tool.pixi.tasks]
-start = "streamlit run src/streamlit_app.py"
+start = "streamlit run src/streamlit_app.py --server.address=127.0.0.1"
 
 [tool.pixi.dependencies]
 ffmpeg = ">=9.0.1,<10"
