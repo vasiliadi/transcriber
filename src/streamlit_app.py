@@ -64,6 +64,9 @@ FFMPEG_INPUT_FORMATS = (
     "wav,mp3,aiff,aac,ogg,flac,mov,matroska,caf,asf,w64,amr,ac3,eac3,loas,mpegts,avi"
 )
 MAX_REDIRECTS = 20
+# Limits for direct audio links: the same size as for uploads, and a total time
+MAX_DOWNLOAD_MB = st.get_option("server.maxUploadSize")
+DOWNLOAD_TIMEOUT = 30 * 60  # seconds
 
 
 class SpeakerMapping(BaseModel):
@@ -130,6 +133,9 @@ def fetch(url: str, stream: bool = False) -> requests.Response:
         for _ in range(MAX_REDIRECTS + 1):
             url = requote_uri(url)
             session.curl_options = {CurlOpt.RESOLVE: [resolve_public_host(url)]}
+            if stream:
+                # with stream=True, timeout below limits stalls, not the whole transfer
+                session.curl_options[CurlOpt.TIMEOUT_MS] = DOWNLOAD_TIMEOUT * 1000
             response = session.get(
                 url,
                 impersonate="chrome",
@@ -197,12 +203,18 @@ def download(url: Any) -> None:
                         st.stop()
                     # drop the player's "#t=0" start-time fragment
                     url = urldefrag(urljoin(url, src.strip())).url
-                # stream to disk; with stream=True the timeout limits stalls,
-                # not the whole transfer
                 downloaded_file = fetch(url, stream=True)
                 try:
                     with Path(AUDIO_FILE_NAME).open("wb") as f:
-                        f.writelines(downloaded_file.iter_content())
+                        # count the received bytes: Content-Length may be missing,
+                        # wrong, or the compressed size
+                        size = 0
+                        for chunk in downloaded_file.iter_content():
+                            size += len(chunk)
+                            if size > MAX_DOWNLOAD_MB * 1024 * 1024:
+                                msg = f"The file is larger than {MAX_DOWNLOAD_MB} MB"
+                                raise ValueError(msg)
+                            f.write(chunk)
                 finally:
                     downloaded_file.close()
 
