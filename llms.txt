@@ -72,7 +72,7 @@ pixi run start
 This installs all dependencies (including Python and ffmpeg) on first run, then starts the Streamlit server. When you see output like `You can now view your Streamlit app in your browser`, open:
 
 ```
-http://localhost:8501
+http://127.0.0.1:8501
 ```
 
 ---

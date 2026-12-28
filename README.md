@@ -44,6 +44,9 @@ Translation adds about \$0.11 per 10 hours.
 
 ## How to start
 
+> [!WARNING]
+> The app has no login: anyone who can open it can spend your OpenRouter and Replicate credits. The commands below make it available only on your computer (with Docker, this needs Docker Engine 28 or newer). If you host it elsewhere, restrict access to it yourself, for example with an authenticating reverse proxy or a VPN.
+
 **AI agent setup (one-liner):**
 
 ```text
@@ -69,7 +72,7 @@ docker compose down
 **Docker (pre-built image from Docker Hub):**
 
 ```sh
-docker run -p 8080:8080 \
+docker run -p 127.0.0.1:8080:8080 \
   -e REPLICATE_API_TOKEN=your_token \
   -e OPENROUTER_API_KEY=your_key \
   vasiliadi/transcriber:latest
