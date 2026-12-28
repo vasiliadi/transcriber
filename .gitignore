@@ -22,6 +22,7 @@ dist/
 src/.streamlit/secrets.toml
 
 # Audio written by the app to the working directory
+audio-*/
 audio*.mp3
 audio*.ogg
 
