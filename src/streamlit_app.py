@@ -1,17 +1,19 @@
 import base64
+import ipaddress
 import json
 import os
+import socket
 import subprocess
 import time
 import uuid
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import urldefrag, urljoin, urlparse
+from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
 import streamlit as st
 from bs4 import BeautifulSoup
-from curl_cffi import CurlMime, requests
+from curl_cffi import CurlMime, CurlOpt, requests
 from curl_cffi.requests.exceptions import RequestException
 from curl_cffi.requests.utils import requote_uri
 from pydantic import BaseModel, ConfigDict
@@ -52,6 +54,12 @@ AUDIO_FILE_NAME = f"audio-{RUN_ID}.mp3"
 CONVERTED_FILE_NAME = f"audio-{RUN_ID}.ogg"
 WHISPER_DIARIZATION = "thomasmol/whisper-diarization"
 MAI = "microsoft/mai-transcribe-2.5"  # served by OpenRouter, not Replicate
+# FFmpeg detects the format from the content, not the extension. Allow only
+# self-contained formats: a playlist (HLS, concat, ...) can reference local files
+FFMPEG_INPUT_FORMATS = (
+    "wav,mp3,aiff,aac,ogg,flac,mov,matroska,caf,asf,w64,amr,ac3,eac3,loas,mpegts,avi"
+)
+MAX_REDIRECTS = 20
 
 
 class SpeakerMapping(BaseModel):
@@ -87,14 +95,52 @@ for key, value in DEFAULTS.items():
 
 
 # Functions
+def resolve_public_host(url: str) -> str:
+    # returns a curl RESOLVE entry that pins the connection to the checked addresses,
+    # so a second DNS lookup can't return an internal one
+    parsed_url = urlparse(url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
+        msg = "Only http and https links are supported"
+        raise ValueError(msg)
+    port = parsed_url.port or (443 if parsed_url.scheme == "https" else 80)
+    addresses = {
+        str(info[4][0])
+        for info in socket.getaddrinfo(
+            unquote(parsed_url.hostname),
+            port,
+            type=socket.SOCK_STREAM,
+        )
+    }
+    if not all(ipaddress.ip_address(address).is_global for address in addresses):
+        msg = "Links to internal addresses are not allowed"
+        raise ValueError(msg)
+    pinned = ",".join(f"[{a}]" if ":" in a else a for a in sorted(addresses))
+    return f"*:{port}:{pinned}"
+
+
 def fetch(url: str, stream: bool = False) -> requests.Response:
-    response = requests.get(
-        requote_uri(url),
-        impersonate="chrome",
-        verify=True,
-        timeout=120,
-        stream=stream,
-    )
+    if "://" not in url:
+        url = f"http://{url}"
+    # redirects are followed by hand, so that every hop is checked
+    with requests.Session() as session:
+        for _ in range(MAX_REDIRECTS + 1):
+            url = requote_uri(url)
+            session.curl_options = {CurlOpt.RESOLVE: [resolve_public_host(url)]}
+            response = session.get(
+                url,
+                impersonate="chrome",
+                verify=True,
+                timeout=120,
+                stream=stream,
+                allow_redirects=False,
+            )
+            if not response.is_redirect:
+                break
+            response.close()
+            url = urljoin(url, response.headers["location"])
+        else:
+            msg = "Too many redirects"
+            raise ValueError(msg)
     try:
         response.raise_for_status()
     except RequestException:
@@ -162,6 +208,10 @@ def compress_audio() -> None:
             [
                 "ffmpeg",  # /usr/bin/ffmpeg
                 "-y",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                FFMPEG_INPUT_FORMATS,
                 "-i",
                 AUDIO_FILE_NAME,
                 "-vn",
