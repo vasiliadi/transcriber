@@ -521,7 +521,12 @@ def convert_to_minutes(seconds: float | str) -> str:
 
 
 def clean_up() -> None:
-    shutil.rmtree(AUDIO_DIR, ignore_errors=True)
+    if not AUDIO_DIR.is_dir():  # nothing was downloaded
+        return
+    try:
+        shutil.rmtree(AUDIO_DIR)
+    except OSError as e:
+        st.error(f"Could not delete the audio files in {AUDIO_DIR}: {e}", icon="🚨")
 
 
 def process_transcription() -> None:
