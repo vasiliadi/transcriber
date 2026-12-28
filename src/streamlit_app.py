@@ -2,11 +2,14 @@ import base64
 import ipaddress
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import time
 import uuid
+from io import BytesIO
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Literal
@@ -18,9 +21,10 @@ from curl_cffi import CurlMime, CurlOpt, requests
 from curl_cffi.requests.exceptions import RequestException
 from curl_cffi.requests.utils import requote_uri
 from pydantic import BaseModel, ConfigDict
-from yt_dlp import YoutubeDL
 
 if TYPE_CHECKING:
+    from typing import BinaryIO
+
     from streamlit.runtime.uploaded_file_manager import UploadedFile
 
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
@@ -64,6 +68,13 @@ FFMPEG_INPUT_FORMATS = (
     "wav,mp3,aiff,aac,ogg,flac,mov,matroska,caf,asf,w64,amr,ac3,eac3,loas,mpegts,avi"
 )
 MAX_REDIRECTS = 20
+# Limits for links: the same size as for uploads, and a total time, redirects
+# included. A file of the maximum size needs about 300 KB/s to finish in time
+MAX_DOWNLOAD_MB = st.get_option("server.maxUploadSize")
+DOWNLOAD_TIMEOUT = 2 * 60 * 60  # seconds
+MAX_PAGE_MB = 10  # Overcast episode page
+MIN_FREE_DISK_MB = 1024  # shared by all sessions, so checked during the download
+FFMPEG_TIMEOUT = 60 * 60  # seconds
 
 
 class SpeakerMapping(BaseModel):
@@ -122,35 +133,116 @@ def resolve_public_host(url: str) -> str:
     return f"*:{port}:{pinned}"
 
 
-def fetch(url: str, stream: bool = False) -> requests.Response:
+def check_download(size: int, max_mb: int) -> None:
+    if size > max_mb * 1024 * 1024:
+        msg = f"The file is larger than {max_mb} MB"
+        raise ValueError(msg)
+    if shutil.disk_usage(AUDIO_DIR).free < MIN_FREE_DISK_MB * 1024 * 1024:
+        msg = "Not enough free disk space on the server"
+        raise ValueError(msg)
+
+
+def fetch(url: str, file: BinaryIO, max_mb: int, timeout: int) -> None:
+    def write(chunk: bytes) -> int:
+        # count the received bytes: Content-Length may be missing, wrong, or the
+        # compressed size
+        check_download(file.tell() + len(chunk), max_mb)
+        return file.write(chunk)
+
     if "://" not in url:
         url = f"http://{url}"
-    # redirects are followed by hand, so that every hop is checked
-    with requests.Session() as session:
+    deadline = time.monotonic() + timeout
+    # trust_env=False: a proxy would resolve the host itself, bypassing RESOLVE
+    with requests.Session(trust_env=False) as session:
+        # redirects are followed by hand, so that every hop is checked
         for _ in range(MAX_REDIRECTS + 1):
             url = requote_uri(url)
-            session.curl_options = {CurlOpt.RESOLVE: [resolve_public_host(url)]}
+            session.curl_options = {
+                CurlOpt.RESOLVE: [resolve_public_host(url)],
+                # give up on a transfer that stalls for 2 minutes
+                CurlOpt.LOW_SPEED_LIMIT: 1,
+                CurlOpt.LOW_SPEED_TIME: 120,
+            }
+            # drop the body of the previous redirect
+            file.seek(0)
+            file.truncate()
             response = session.get(
                 url,
                 impersonate="chrome",
                 verify=True,
-                timeout=120,
-                stream=stream,
+                # never 0, which means no timeout
+                timeout=max(deadline - time.monotonic(), 0.001),
                 allow_redirects=False,
+                # called by curl for each chunk, so nothing piles up in memory
+                content_callback=write,
             )
             if not response.is_redirect:
                 break
-            response.close()
             url = urljoin(url, response.headers["location"])
         else:
             msg = "Too many redirects"
             raise ValueError(msg)
-    try:
-        response.raise_for_status()
-    except RequestException:
-        response.close()
-        raise
-    return response
+    response.raise_for_status()
+
+
+def download_youtube(url: str) -> None:
+    # a separate process can be killed at any moment, whatever yt-dlp is doing
+    command = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--ignore-config",
+        "--config-locations",
+        "-",  # stdin
+        "--no-warnings",
+        "--format",
+        "worstaudio",
+        "--no-playlist",
+        "--playlist-items",
+        "1",
+        "--match-filters",
+        "!is_live & !playlist_id",
+        # no FFmpeg here: compress_audio() reads the original format
+        "--fixup",
+        "never",
+        "--no-part",
+        "--output",
+        AUDIO_FILE_NAME,
+        "--",
+        url,
+    ]
+    # the proxy may contain a password, so keep it out of the process list
+    config = f"--proxy {shlex.quote(proxy)}" if proxy else ""
+    audio_file = Path(AUDIO_FILE_NAME)
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+    with subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            while True:
+                try:
+                    _, errors = process.communicate(config, timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    config = None  # already sent
+                    size = audio_file.stat().st_size if audio_file.exists() else 0
+                    check_download(size, MAX_DOWNLOAD_MB)
+                    if time.monotonic() > deadline:
+                        msg = "The download takes too long"
+                        raise ValueError(msg) from None
+        finally:
+            process.kill()  # does nothing if it has already finished
+    if process.returncode != 0:
+        # the last line is the error itself
+        raise RuntimeError(errors.strip().rpartition("\n")[2])
+    if not audio_file.exists():  # skipped by --match-filters
+        msg = "Playlists and live streams are not supported"
+        raise ValueError(msg)
+    # it may have finished between two checks
+    check_download(audio_file.stat().st_size, MAX_DOWNLOAD_MB)
 
 
 def download(url: Any) -> None:
@@ -161,19 +253,7 @@ def download(url: Any) -> None:
                 f.write(url.getbuffer())
         elif st.session_state.mode == "YouTube, Overcast or audio file link":
             if urlparse(url).hostname in YOUTUBE_HOSTS:
-                ydl_opts = {
-                    "format": "worstaudio",
-                    "outtmpl": str(Path(AUDIO_FILE_NAME).with_suffix("")),
-                    "proxy": proxy,
-                    "postprocessors": [
-                        {
-                            "key": "FFmpegExtractAudio",
-                            "preferredcodec": "mp3",
-                        },
-                    ],
-                }
-                with YoutubeDL(ydl_opts) as ydl:
-                    ydl.download(url)
+                download_youtube(url)
             else:
                 parsed_url = urlparse(url)
                 is_overcast_episode = parsed_url.hostname in OVERCAST_HOSTS
@@ -186,7 +266,9 @@ def download(url: Any) -> None:
                     )
                     st.stop()
                 if is_overcast_episode:
-                    page = BeautifulSoup(fetch(url).content, "html.parser")
+                    content = BytesIO()
+                    fetch(url, content, MAX_PAGE_MB, timeout=120)
+                    page = BeautifulSoup(content.getvalue(), "html.parser")
                     source = page.select_one("audio#audioplayer source[src]")
                     src = source.get("src") if source is not None else None
                     if not isinstance(src, str) or not src.strip():
@@ -197,14 +279,8 @@ def download(url: Any) -> None:
                         st.stop()
                     # drop the player's "#t=0" start-time fragment
                     url = urldefrag(urljoin(url, src.strip())).url
-                # stream to disk; with stream=True the timeout limits stalls,
-                # not the whole transfer
-                downloaded_file = fetch(url, stream=True)
-                try:
-                    with Path(AUDIO_FILE_NAME).open("wb") as f:
-                        f.writelines(downloaded_file.iter_content())
-                finally:
-                    downloaded_file.close()
+                with Path(AUDIO_FILE_NAME).open("wb") as f:
+                    fetch(url, f, MAX_DOWNLOAD_MB, timeout=DOWNLOAD_TIMEOUT)
 
 
 def compress_audio() -> None:
@@ -229,7 +305,11 @@ def compress_audio() -> None:
                 CONVERTED_FILE_NAME,
             ],
             check=True,
+            timeout=FFMPEG_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        st.error("The audio takes too long to compress", icon="🚨")
+        st.stop()
     except subprocess.CalledProcessError:
         st.error("Check uploaded file 👀", icon="🚨")
         st.stop()
