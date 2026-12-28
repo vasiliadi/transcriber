@@ -46,6 +46,10 @@ YOUTUBE_HOSTS = {
 # Podcast episode pages (overcast.fm/+...) are parsed for the audio URL
 OVERCAST_HOSTS = {"overcast.fm", "www.overcast.fm"}
 
+# Audio files may be sensitive: make every file this process and its children
+# (yt-dlp, ffmpeg) create accessible only to the current user
+os.umask(0o077)
+
 # Constants
 # Unique per script run, so concurrent sessions never share or delete each
 # other's files (Streamlit re-executes this module for every run)
