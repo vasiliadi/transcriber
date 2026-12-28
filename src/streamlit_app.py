@@ -2,9 +2,11 @@ import base64
 import ipaddress
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import time
 import uuid
 from io import BytesIO
@@ -19,7 +21,6 @@ from curl_cffi import CurlMime, CurlOpt, requests
 from curl_cffi.requests.exceptions import RequestException
 from curl_cffi.requests.utils import requote_uri
 from pydantic import BaseModel, ConfigDict
-from yt_dlp import YoutubeDL
 
 if TYPE_CHECKING:
     from typing import BinaryIO
@@ -184,10 +185,64 @@ def fetch(url: str, file: BinaryIO, max_mb: int, timeout: int) -> None:
     response.raise_for_status()
 
 
-def reject_live(info: dict[str, Any], *, incomplete: bool) -> None:  # noqa: ARG001
-    if info.get("is_live"):
-        msg = "Live streams are not supported"
+def download_youtube(url: str) -> None:
+    # a separate process can be killed at any moment, whatever yt-dlp is doing
+    command = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--ignore-config",
+        "--config-locations",
+        "-",  # stdin
+        "--no-warnings",
+        "--format",
+        "worstaudio",
+        "--no-playlist",
+        "--playlist-items",
+        "1",
+        "--match-filters",
+        "!is_live & !playlist_id",
+        # no FFmpeg here: compress_audio() reads the original format
+        "--fixup",
+        "never",
+        "--no-part",
+        "--output",
+        AUDIO_FILE_NAME,
+        "--",
+        url,
+    ]
+    # the proxy may contain a password, so keep it out of the process list
+    config = f"--proxy {shlex.quote(proxy)}" if proxy else ""
+    audio_file = Path(AUDIO_FILE_NAME)
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+    with subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            while True:
+                try:
+                    _, errors = process.communicate(config, timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    config = None  # already sent
+                    size = audio_file.stat().st_size if audio_file.exists() else 0
+                    check_download(size, MAX_DOWNLOAD_MB)
+                    if time.monotonic() > deadline:
+                        msg = "The download takes too long"
+                        raise ValueError(msg) from None
+        finally:
+            process.kill()  # does nothing if it has already finished
+    if process.returncode != 0:
+        # the last line is the error itself
+        raise RuntimeError(errors.strip().rpartition("\n")[2])
+    if not audio_file.exists():  # skipped by --match-filters
+        msg = "Playlists and live streams are not supported"
         raise ValueError(msg)
+    # it may have finished between two checks
+    check_download(audio_file.stat().st_size, MAX_DOWNLOAD_MB)
 
 
 def download(url: Any) -> None:
@@ -198,32 +253,7 @@ def download(url: Any) -> None:
                 f.write(url.getbuffer())
         elif st.session_state.mode == "YouTube, Overcast or audio file link":
             if urlparse(url).hostname in YOUTUBE_HOSTS:
-                deadline = time.monotonic() + DOWNLOAD_TIMEOUT
-
-                def check_progress(progress: dict[str, Any]) -> None:
-                    check_download(
-                        progress.get("downloaded_bytes") or 0,
-                        MAX_DOWNLOAD_MB,
-                    )
-                    if time.monotonic() > deadline:
-                        msg = "The download takes too long"
-                        raise ValueError(msg)
-
-                ydl_opts: Any = {
-                    "format": "worstaudio",
-                    "outtmpl": str(Path(AUDIO_FILE_NAME).with_suffix("")),
-                    "proxy": proxy,
-                    "match_filter": reject_live,
-                    "progress_hooks": [check_progress],
-                    "postprocessors": [
-                        {
-                            "key": "FFmpegExtractAudio",
-                            "preferredcodec": "mp3",
-                        },
-                    ],
-                }
-                with YoutubeDL(ydl_opts) as ydl:
-                    ydl.download(url)
+                download_youtube(url)
             else:
                 parsed_url = urlparse(url)
                 is_overcast_episode = parsed_url.hostname in OVERCAST_HOSTS
