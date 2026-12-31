@@ -15,6 +15,12 @@
       "matchDepNames": ["python"],
       "matchUpdateTypes": ["minor", "major"],
       "enabled": false
+    },
+    {
+      "description": "These registries expose no release timestamps, so any cooldown would hold the updates forever",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["gcr.io/distroless/base-debian13", "ghcr.io/prefix-dev/pixi"],
+      "minimumReleaseAge": null
     }
   ]
 }
