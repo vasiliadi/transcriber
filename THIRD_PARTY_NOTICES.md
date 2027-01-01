@@ -118,7 +118,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 altair
-BSD License
+BSD-3-Clause
 Vega-Altair Contributors
 https://github.com/vega/altair
 Copyright (c) 2015-2025, Vega-Altair Developers
@@ -991,10 +991,10 @@ SOFTWARE.
 
 
 numpy
-BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+BSD-3-Clause AND 0BSD AND MIT AND CC0-1.0
 Travis E. Oliphant et al.
 https://numpy.org
-Copyright (c) 2005-2025, NumPy Developers.
+Copyright (c) 2005-2026, NumPy Developers.
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -1124,7 +1124,7 @@ License: BSD-3-Clause-Open-MPI
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-Name: GCC runtime library libgfortran
+Name: GCC runtime library
 Files: numpy.libs/libscipy_openblas*.so
 Description: statically linked to files compiled with gcc
 Availability: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran
@@ -1907,6 +1907,7 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
 
 
 packaging
@@ -3536,7 +3537,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 protobuf
-3-Clause BSD License
+BSD-3-Clause
 protobuf@googlegroups.com
 https://developers.google.com/protocol-buffers/
 Copyright 2008 Google Inc.  All rights reserved.
