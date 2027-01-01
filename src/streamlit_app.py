@@ -189,6 +189,8 @@ def download_youtube(url: str) -> None:
     # a separate process can be killed at any moment, whatever yt-dlp is doing
     command = [
         sys.executable,
+        "-X",
+        "utf8",  # read stdin as UTF-8, whatever the locale
         "-m",
         "yt_dlp",
         "--ignore-config",
@@ -208,18 +210,20 @@ def download_youtube(url: str) -> None:
         "--no-part",
         "--output",
         AUDIO_FILE_NAME,
-        "--",
-        url,
     ]
-    # the proxy may contain a password, so keep it out of the process list
-    config = f"--proxy {shlex.quote(proxy)}" if proxy else ""
+    # user input stays off the command line, and the proxy, which may contain a
+    # password, out of the process list. The URL can't be read as an option: it has
+    # a YouTube hostname (see download()), so it never starts with "-"
+    config = shlex.quote(url)
+    if proxy:
+        config += f" --proxy {shlex.quote(proxy)}"
     audio_file = Path(AUDIO_FILE_NAME)
     deadline = time.monotonic() + DOWNLOAD_TIMEOUT
     with subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     ) as process:
         try:
             while True:
