@@ -35,8 +35,8 @@ jobs:
           labels: pixi
           delete-branch: true
           add-paths: pixi.lock
-      - name: Enable auto-merge
+      - name: Merge pull request
         if: steps.cpr.outputs.pull-request-operation == 'created'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --squash --auto "${{ steps.cpr.outputs.pull-request-number }}"
+        run: gh pr merge --squash "${{ steps.cpr.outputs.pull-request-number }}"
