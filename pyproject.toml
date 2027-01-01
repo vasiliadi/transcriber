@@ -1,6 +1,6 @@
 [project]
 name = "transcriber"
-version = "1.2.0"
+version = "3.0.1"
 description = "Transcriber & translator for audio files. Like Otter.ai, but open-source and almost free"
 readme = "README.md"
 license = "Unlicense"
